@@ -1,6 +1,8 @@
-# - Cas 1
+### Vandermeulen Arnaud 2TM1 25/11/2024
+
+# Cas 1 
 ## Identification du problème
-Ayant pingué www.google.com et www.woodytoys.lab (fig 1.1) depuis la machine du directeur, je constate que la résolution DNS ne se fait ni dans un domaine externe par le résolveur, ni dans le domaine interne.
+Ayant pingué www.google.com et www.woodytoys.lab (fig 1.1) depuis la machine du directeur pour vérifier le bon fonctionnement du résolveur et du SOA , je constate que la résolution DNS ne se fait ni dans un domaine externe par le résolveur, ni dans le domaine interne.
 Ensuite, un "dig www.google.com" (fig 1.2) et un "dig -x 192.168.0.3" (fig 1.3), ne renvoient pas la réponse attendue.
 
 ![Capture d’écran 2024-11-26 000332](https://github.com/user-attachments/assets/f5683a3a-90fd-4ef5-9361-390422d32994) fig 1.1
@@ -12,7 +14,7 @@ Ensuite, un "dig www.google.com" (fig 1.2) et un "dig -x 192.168.0.3" (fig 1.3),
 ## Collecte de symptômes
 - Dans le "dig google.com" (fig 1.2) effectué par la machine du directeur, nous pouvons voir que le status est "refusé". Cela pourrait dire que la machine du directeur pourrait ne pas faire partie des ip pouvant faire une requête auprès du résolveur DNS.
 - Dans le "dig -x 192.168.0.3" (fig 1.3) (dig pour vérifier la partie reverse DNS) effectué par la machine du directeur, nous pouvons voir qu'il y'a un message de warning disant que la récursion est requise mais pas possible dans ce cas. Ce qui laisserait entendre une mauvaise configuration du résolveur au niveau des requêtes récursives.
-- J'ai effectué une trace wireshark fig(1.4) entre le pc Directeur et le switch au moment d'un ping www.google.com, pour être sûr, et nous pouvons confirmer que c'est bien le resolveur qui refuse les requêtes du pc Directeur. Nous pouvons en même temps dire que le DNS est bien lancé sur le port 53 grâce au port source de la trame affichée.
+- J'ai effectué une trace wireshark fig(1.4) entre le pc Directeur et le switch au moment d'un ping www.google.com, pour être sûr, et nous pouvons confirmer que c'est bien le resolveur qui refuse les requêtes du pc Directeur. Nous pouvons en même temps dire que le DNS est bien lancé sur le port 53 grâce au port source de la trame affichée (alors pas besoin de netstat -ntlpu).
 - Nous allons ensuite directement dans le resolveur pour, premièrement vérifier que le fichier de configuration est bien à l'endroit par "défaut" (/etc/bind/). Ensuite allons dans le fichier de configuration du DNS (named.conf) (fig 1.5) et nous pouvons constater que les requêtes récursives sont activées mais que le subnet /24 autorisé à faire ces requêtes est le 192.168.1.0.
 - Après correction du DNS interne, le DNS inverse ne fonctionnait pas. J'ai donc été vérifier dans le fichier de configuration du resolver et il manquait 2 forward only dans les zones du DNS fig(1.6).
 
@@ -28,13 +30,45 @@ Le problème est que le resolveur est mal configuré, notre subnet est le 192.16
 Nous pouvons dès lors faire le lien entre le "dig www.google.com" et son status refusé, le "dig -x 192.168.0.3" et son message de  warning disant que la récursion est impossible et le fait que notre subnet n'étais pas admis dans les requêtes récursives.
 
 Pour le reverse DNS le manque de forward only dans les zones présentes dans le fichier de configuration du resolver empechaient le bon fonctionnement du DNS inverse.
+
 ## Proposition de solution
 Corriger le fichier "named.conf" de configuration en mettant le correct subnet dans le champ "allow-recursion" et relancer le service !
 Mettre le "forward only" dans les zone du resolver ou il est en mode forwarder.
+Et ne pas oublier d'incrémenter le numéro de série du fichier de configuration
 
 Voici une capture après le Patch des pings et d'un dig inverse après le patch des problèmes :
 
 ![ping google et woodytoys success](https://github.com/user-attachments/assets/e0254e16-7097-4651-a1f3-b6bbe3c581a0)
 
 ![dig inverse success](https://github.com/user-attachments/assets/f6e5f2b6-91b8-4572-a9af-73b6b456bf33)
+
+# Cas 2 :
+
+## Identification du problème
+Je lance un "ping www.google.com" et un "ping www.woodytoys.lab" (fig 2.1) afin d'établir si le service du resolver et du SOA fonctionnent. Le ping vers google est effectué avec succès mais pas le ping vers le domaine interne.
+
+![ping problème 1](https://github.com/user-attachments/assets/8e141117-5376-48c7-a723-693ddbb32523)
+
+## Collecte de symptômes
+- J'effectue un "dig woodytoys.lab" (fig 2.2) depuis le poste du directeur, qui me renvoie un statut "NXDOMAIN" ce qui veut dire que le domaine n'existe pas et l'ip du SOA n'apparait pas non plus dans le dig. Je vais donc aller vérifier si le resolver renvoie bien la requête vers le SOA.
+- Je regarde le fichier "named.conf" (fig 2.3) dans le dossier /etc/bind/ du resolver, je patch le manque de forward only dans les zones où le resolver est de type forwarder mais aucune autre erreur visible dans ce fichier de configuration.
+- Pour vérifier au cas où, après le patch des forward only, j'ai effectué un "dig woodytoys.lab" qui m'a renvoyé un "servfail" au lieu du "NXDOMAIN précédent.
+- Je vais maintenant regarder le fichier de configuration "named.conf" du SOA, j'effectue d'abord un "named-checkconf named.conf" (fig 2.4) dessus pour vérifier la syntaxe du fichier de configuration et la commande ne me retourne rien. J'enchaine en ouvrant le fichier de configuration (fig 2.5), c'est là que j'ai découvert que le SOA n'écoutait les requêtes uniquement sur l'interface correspondant à l'Ip 127.0.0.1.
+
+![dig woodytoys 2](https://github.com/user-attachments/assets/edbe590d-85e2-4ae3-b8d6-0905f534510a) fig 2.2
+
+![named conf 3](https://github.com/user-attachments/assets/6944694a-1c36-4b7e-bd45-3c99056a9780) fig 2.3
+
+![named-checkconf 4](https://github.com/user-attachments/assets/344f9ac5-c84e-4f7a-ba64-484fc0da2971) fig 2.4
+
+![named conf SOA 5](https://github.com/user-attachments/assets/61726f1c-7b32-43ef-b726-4b2e4a38eeec) fig 2.5
+
+## Description du problème
+Le fait que le SOA n'écoute pas les requêtes sur la bonne interface fait qu'il ne peut pas les traiter puisqu'il ne les reçoit pas. L'ip 127.0.0.1 correspondant à son local host.
+
+## Proposition de solution
+Je change donc l'intérieur du champs "listen-on" en "any".
+Finalement je peux effectuer un "ping www.woodytoys.lab" (fig 2.6) qui renverra bien une réponse positive. 
+
+![Ping woodytoys succes 6](https://github.com/user-attachments/assets/7b1c90c6-af6d-4fd7-bab6-12f018cb71fc) fig 2.6
 
