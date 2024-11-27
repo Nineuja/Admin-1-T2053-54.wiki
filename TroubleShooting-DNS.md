@@ -42,7 +42,7 @@ Voici une capture après le Patch des pings et d'un dig inverse après le patch 
 
 ![dig inverse success](https://github.com/user-attachments/assets/f6e5f2b6-91b8-4572-a9af-73b6b456bf33)
 
-# Cas 2 :
+# Cas 2
 
 ## Identification du problème
 Je lance un "ping www.google.com" et un "ping www.woodytoys.lab" (fig 2.1) afin d'établir si le service du resolver et du SOA fonctionnent. Le ping vers google est effectué avec succès mais pas le ping vers le domaine interne.
@@ -67,8 +67,35 @@ Je lance un "ping www.google.com" et un "ping www.woodytoys.lab" (fig 2.1) afin 
 Le fait que le SOA n'écoute pas les requêtes sur la bonne interface fait qu'il ne peut pas les traiter puisqu'il ne les reçoit pas. L'ip 127.0.0.1 correspondant à son local host.
 
 ## Proposition de solution
-Je change donc l'intérieur du champs "listen-on" en "any".
+Je change donc l'intérieur du champs "listen-on", dans le fichier "named.conf" du SOA en "any" .
 Finalement je peux effectuer un "ping www.woodytoys.lab" (fig 2.6) qui renverra bien une réponse positive. 
 
 ![Ping woodytoys succes 6](https://github.com/user-attachments/assets/7b1c90c6-af6d-4fd7-bab6-12f018cb71fc) fig 2.6
+
+# Cas 3 
+
+## Identification du problème 
+J'effectue un ping vers www.google.com et vers www.woodytoys.lab (fig 3.1) depuis le poste de travail du directeur afin de vérifier la connectivité et la résolution dns vers le domaine google.com et vers notre domaine interne. Le ping vers google s'effectue sans problème mais le ping vers woodytoys.lab échoue.
+
+![1-ping user](https://github.com/user-attachments/assets/bfab3c3d-96d0-450d-b366-2426db0b6860) fig 3.1
+
+## Collecte de symptômes
+- En premier je vais effectuer un "dig www.woodytoys.lab" (fig 3.2) depuis le poste de travail du directeur afin de potentiellement voir d'où viens le problème. Je constate que le dig me renvoie un statut "NXDOMAIN" et ne me renvoie pas l'ip du SOA. Je pense donc à une erreur dans la configuration du résolveur.
+- Je vais donc vérifier le fichier de configuration du résolveur (fig 3.3). Je constate directement qu'il ne prends pas en charge les zones internes de woodytoys.lab (et accessoirement la zone avec ip inverse pour DNS inverse).
+
+![2-init dig woody](https://github.com/user-attachments/assets/94791adb-d3e3-4665-92bc-75bb790f3653) fig 3.2
+
+![3 conf resol avant](https://github.com/user-attachments/assets/749a67ad-9493-4d80-b490-3ba6bc8f8690) fig 3.3
+
+## Description du problème
+Il n'y avait pas de zone configurée pour la zone interne woodytoys.lab dans le fichier de configuration du résolveur. Le résolveur ne cherchais donc pas www.woodytoys.lab auprès du SOA interne mais sûrement dans internet. 
+
+## Proposition de solution
+Il suffit donc de rajouter une zone pour woodytoys.lab (fig 3.4) en type forward pour qu'il puisse renvoyer les requêtes internes vers notre SOA. (optionnellement la même chose pour le DNS inverse)
+
+![4 conf resolv after](https://github.com/user-attachments/assets/257ba622-14a1-4f8c-a0dd-d2e3fa2a44a0) fig 3.4
+
+![ping success](https://github.com/user-attachments/assets/0dc84f1c-6c07-49e0-b5d0-babca7667f2b) success ping depuis le poste directeur vers google et www.woodytoys.lab
+
+
 
