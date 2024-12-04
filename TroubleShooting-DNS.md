@@ -53,24 +53,30 @@ Je lance un "ping www.google.com" et un "ping www.woodytoys.lab" (fig 2.1) afin 
 - J'effectue un "dig woodytoys.lab" (fig 2.2) depuis le poste du directeur, qui me renvoie un statut "NXDOMAIN" ce qui veut dire que le domaine n'existe pas et l'ip du SOA n'apparait pas non plus dans le dig. Je vais donc aller vérifier si le resolver renvoie bien la requête vers le SOA.
 - Je regarde le fichier "named.conf" (fig 2.3) dans le dossier /etc/bind/ du resolver, je patch le manque de forward only dans les zones où le resolver est de type forwarder mais aucune autre erreur visible dans ce fichier de configuration.
 - Pour vérifier au cas où, après le patch des forward only, j'ai effectué un "dig woodytoys.lab" qui m'a renvoyé un "servfail" au lieu du "NXDOMAIN précédent.
-- Je vais maintenant regarder le fichier de configuration "named.conf" du SOA, j'effectue d'abord un "named-checkconf named.conf" (fig 2.4) dessus pour vérifier la syntaxe du fichier de configuration et la commande ne me retourne rien. J'enchaine en ouvrant le fichier de configuration (fig 2.5), c'est là que j'ai découvert que le SOA n'écoutait les requêtes uniquement sur l'interface correspondant à l'Ip 127.0.0.1.
+- Je lance donc une capture wireshark à l'entrée du SOA (fig 2.4). Sur celle-ci, nous pouvons voir qu'un dig www.woodytoys.lab effectué par le poste de direction à ce moment là, est redirigé par le résolveur au SOA mais que le SOA réponds au résolveur que son port ciblé (53) n'est pas accessible.
+- Je lance donc un "netstat -nltpu" (fig 2.5) sur le SOA afin de vérifier que le processus est bien associé au bon port et à la bonne interface. Malheureusement, nous pouvons voir que le processus tourne bien sur le port 53 mais n'écoute uniquement sur l'interface 127.0.0.1, ce qui correspond à la boucle locale.
+- Je vais maintenant regarder le fichier de configuration "named.conf" du SOA, j'effectue d'abord un "named-checkconf named.conf" (fig 2.6) dessus pour vérifier la syntaxe du fichier de configuration et la commande ne me retourne rien. J'enchaine en ouvrant le fichier de configuration (fig 2.7), c'est là que j'ai découvert que le SOA n'écoutait, effectivement, les requêtes uniquement sur l'interface correspondant à l'Ip 127.0.0.1.
 
 ![dig woodytoys 2](https://github.com/user-attachments/assets/edbe590d-85e2-4ae3-b8d6-0905f534510a) fig 2.2
 
 ![named conf 3](https://github.com/user-attachments/assets/6944694a-1c36-4b7e-bd45-3c99056a9780) fig 2.3
 
-![named-checkconf 4](https://github.com/user-attachments/assets/344f9ac5-c84e-4f7a-ba64-484fc0da2971) fig 2.4
+![wireshark resolv soa](https://github.com/user-attachments/assets/8a3dd209-1164-4a5c-a01e-8bed457d74bd) fig 2.4
 
-![named conf SOA 5](https://github.com/user-attachments/assets/61726f1c-7b32-43ef-b726-4b2e4a38eeec) fig 2.5
+![netstat nltpu](https://github.com/user-attachments/assets/19e9d1ed-b7a5-4c3c-af76-3af6936aa50a) fig 2.5
+
+![named-checkconf 4](https://github.com/user-attachments/assets/344f9ac5-c84e-4f7a-ba64-484fc0da2971) fig 2.6
+
+![named conf SOA 5](https://github.com/user-attachments/assets/61726f1c-7b32-43ef-b726-4b2e4a38eeec) fig 2.7
 
 ## Description du problème
 Le fait que le SOA n'écoute pas les requêtes sur la bonne interface fait qu'il ne peut pas les traiter puisqu'il ne les reçoit pas. L'ip 127.0.0.1 correspondant à son local host.
 
 ## Proposition de solution
 Je change donc l'intérieur du champs "listen-on", dans le fichier "named.conf" du SOA en "any" .
-Finalement je peux effectuer un "ping www.woodytoys.lab" (fig 2.6) qui renverra bien une réponse positive. 
+Finalement je peux effectuer un "ping www.woodytoys.lab" (fig 2.8) qui renverra bien une réponse positive. 
 
-![Ping woodytoys succes 6](https://github.com/user-attachments/assets/7b1c90c6-af6d-4fd7-bab6-12f018cb71fc) fig 2.6
+![Ping woodytoys succes 6](https://github.com/user-attachments/assets/7b1c90c6-af6d-4fd7-bab6-12f018cb71fc) fig 2.8
 
 # Cas 3 
 
@@ -81,19 +87,23 @@ J'effectue un ping vers www.google.com et vers www.woodytoys.lab (fig 3.1) depui
 
 ## Collecte de symptômes
 - En premier je vais effectuer un "dig www.woodytoys.lab" (fig 3.2) depuis le poste de travail du directeur afin de potentiellement voir d'où viens le problème. Je constate que le dig me renvoie un statut "NXDOMAIN" et ne me renvoie pas l'ip du SOA. Je pense donc à une erreur dans la configuration du résolveur.
-- Je vais donc vérifier le fichier de configuration du résolveur (fig 3.3). Je constate directement qu'il ne prends pas en charge les zones internes de woodytoys.lab (et accessoirement la zone avec ip inverse pour DNS inverse).
+- Pour vérifier ça, j'effectue un "dig @192.168.0.3 www.woodytoys.lab" (fig 3.2), qui me renvoie une réponse correcte et sans erreur.
+- Sur base de toutes ces infos, que le SOA fonctionne correctement, que nous pouvons effectuer un ping vers www.google.com et le fait que le dig www.woodytoys.lab me dis que le domaine n'existe pas. Je pense que ça doit être un problème de configuration de zone dans le résolveur vu qu'il écoute mes requêtes mais qu'il n'arrive pas à me rediriger vers le SOA qui fonctionne parfaitement.
+- Je vais donc vérifier le fichier de configuration du résolveur (fig 3.3) au niveau de sa gestion de zone. Je constate directement qu'il ne prends pas en charge les zones internes de woodytoys.lab inverses et reverses.
 
-![2-init dig woody](https://github.com/user-attachments/assets/94791adb-d3e3-4665-92bc-75bb790f3653) fig 3.2
+![dig soa](https://github.com/user-attachments/assets/f166446d-da94-491a-a07f-9969f5efe0e3) fig 3.2
 
-![3 conf resol avant](https://github.com/user-attachments/assets/749a67ad-9493-4d80-b490-3ba6bc8f8690) fig 3.3
+![2-init dig woody](https://github.com/user-attachments/assets/94791adb-d3e3-4665-92bc-75bb790f3653) fig 3.3
+
+![3 conf resol avant](https://github.com/user-attachments/assets/749a67ad-9493-4d80-b490-3ba6bc8f8690) fig 3.4
 
 ## Description du problème
 Il n'y avait pas de zone configurée pour la zone interne woodytoys.lab dans le fichier de configuration du résolveur. Le résolveur ne cherchais donc pas www.woodytoys.lab auprès du SOA interne mais sûrement dans internet. 
 
 ## Proposition de solution
-Il suffit donc de rajouter une zone pour woodytoys.lab (fig 3.4) en type forward pour qu'il puisse renvoyer les requêtes internes vers notre SOA. (optionnellement la même chose pour le DNS inverse)
+Il suffit donc de rajouter une zone pour woodytoys.lab (fig 3.5) en type forward pour qu'il puisse renvoyer les requêtes internes vers notre SOA. (optionnellement la même chose pour le DNS inverse)
 
-![4 conf resolv after](https://github.com/user-attachments/assets/257ba622-14a1-4f8c-a0dd-d2e3fa2a44a0) fig 3.4
+![4 conf resolv after](https://github.com/user-attachments/assets/257ba622-14a1-4f8c-a0dd-d2e3fa2a44a0) fig 3.5
 
 ![ping success](https://github.com/user-attachments/assets/0dc84f1c-6c07-49e0-b5d0-babca7667f2b) success ping depuis le poste directeur vers google et www.woodytoys.lab
 
